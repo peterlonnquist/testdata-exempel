@@ -1,0 +1,21 @@
+plugins {
+    id 'org.springframework.boot' version "${springBootVersion}" apply false
+}
+
+subprojects {
+    group = 'se.org.exempel'
+
+    repositories {
+        mavenCentral()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 21
+        // Spring Boot-pluginet sätter detta i app, men testdata saknar pluginet.
+        // Utan flaggan hittar Spring inte parameternamn för t.ex. @RequestParam.
+        if (!options.compilerArgs.contains('-parameters')) {
+            options.compilerArgs.add('-parameters')
+        }
+    }
+}

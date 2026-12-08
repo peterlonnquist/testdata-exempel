@@ -1,0 +1,11 @@
+plugins {
+    id 'java' // inte Spring Boot-pluginet, ska bli en vanlig jar
+}
+
+dependencies {
+    // Allt är compileOnly: app.jar har redan klasserna vid körning.
+    compileOnly platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion")
+    compileOnly project(':app')
+    compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
+    compileOnly 'org.springframework.boot:spring-boot-starter-data-jpa'
+}

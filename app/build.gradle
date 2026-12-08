@@ -1,0 +1,63 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+}
+
+configurations {
+    // Används bara av bootRun -Ptestdata, hamnar aldrig i bootJar.
+    lokalTestdata {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
+dependencies {
+    implementation platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion")
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc' // Boot 3: spring-boot-starter-web
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+    runtimeOnly platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion")
+    runtimeOnly 'com.h2database:h2' // byt mot Oracle-drivrutinen
+
+    lokalTestdata project(':testdata')
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'app.jar'
+    manifest {
+        // Gör att LOADER_PATH / -Dloader.path kan lägga till jar-filer vid uppstart.
+        // Utan LOADER_PATH beter sig appen som vanligt.
+        attributes 'Main-Class': 'org.springframework.boot.loader.launch.PropertiesLauncher'
+    }
+}
+
+// Lokalt med testdata: ./gradlew :app:bootRun -Ptestdata
+if (project.hasProperty('testdata')) {
+    tasks.named('bootRun') {
+        classpath(configurations.lokalTestdata)
+    }
+}
+
+// Skyddsnät: bygget fallerar om testdata har hamnat i produktionsjaren.
+def prodJar = tasks.named('bootJar').flatMap { it.archiveFile }
+
+tasks.register('kontrolleraProdJar') {
+    group = 'verification'
+    description = 'Kontrollerar att testdata inte ingår i app.jar.'
+    inputs.file(prodJar)
+    doLast {
+        def otillatna = new java.util.zip.ZipFile(prodJar.get().asFile).withCloseable { zip ->
+            zip.entries().collect { it.name }.findAll {
+                it.startsWith('BOOT-INF/classes/se/org/exempel/testdata/') ||
+                        it ==~ /BOOT-INF\/lib\/testdata.*\.jar/
+            }
+        }
+        if (otillatna) {
+            throw new GradleException("Testdata ingår i app.jar: $otillatna")
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn 'kontrolleraProdJar'
+}
