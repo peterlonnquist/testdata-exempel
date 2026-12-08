@@ -1,0 +1,56 @@
+// Variant B, byggpipeline: ett bygge, en app-image.
+//   exempel@sha256:...           app-imagen, samma i test och prod
+//   exempel-testdata:<version>   bär bara testdata.jar, används i test
+// Startar sedan deploypipelinen mot test med app-imagens digest.
+//
+// Förutsätter att agenten har Java 21 och docker (eller podman)
+// och är inloggad mot registryt.
+pipeline {
+    agent any
+
+    environment {
+        REGISTRY    = 'image-registry.example.se/exempel' // byt
+        DEPLOY_JOBB = 'exempel-deploy'                    // jobbet som kör Jenkinsfile.deploy
+        VERSION     = "${env.GIT_COMMIT.take(8)}"
+    }
+
+    stages {
+        stage('Bygg') {
+            steps {
+                // En gång. Inkluderar kontrolleraProdJar.
+                sh './gradlew build'
+            }
+        }
+
+        stage('Images') {
+            steps {
+                sh """
+                    docker build --target prod -t ${REGISTRY}/exempel:${VERSION} .
+                    docker build -f deploy/b-en-image/Dockerfile.testdata \
+                        -t ${REGISTRY}/exempel-testdata:${VERSION} .
+                    docker push ${REGISTRY}/exempel:${VERSION}
+                    docker push ${REGISTRY}/exempel-testdata:${VERSION}
+                """
+                script {
+                    // Digest i stället för tagg: pekar alltid på exakt den här imagen.
+                    env.APP_IMAGE = sh(returnStdout: true, script:
+                        "docker inspect --format '{{index .RepoDigests 0}}' ${REGISTRY}/exempel:${VERSION}"
+                    ).trim()
+                    env.TESTDATA_IMAGE = "${REGISTRY}/exempel-testdata:${VERSION}"
+                    // Synlig i Jenkins, för att kunna deploya om manuellt.
+                    currentBuild.description = "APP_IMAGE=${env.APP_IMAGE}<br>TESTDATA_IMAGE=${env.TESTDATA_IMAGE}"
+                }
+            }
+        }
+
+        stage('Starta deploy till test') {
+            steps {
+                build job: env.DEPLOY_JOBB, wait: false, parameters: [
+                    string(name: 'MILJO', value: 'test'),
+                    string(name: 'APP_IMAGE', value: env.APP_IMAGE),
+                    string(name: 'TESTDATA_IMAGE', value: env.TESTDATA_IMAGE),
+                ]
+            }
+        }
+    }
+}

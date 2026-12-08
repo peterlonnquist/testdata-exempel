@@ -1,0 +1,65 @@
+# Test: samma app-image som prod, plus testdata.jar via initContainer.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: exempel-test
+parameters:
+  - name: IMAGE
+    description: App-imagen, samma som går till prod
+    required: true
+  - name: TESTDATA_IMAGE
+    description: Imagen från Dockerfile.testdata
+    required: true
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: exempel
+      labels:
+        app: exempel
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: exempel
+      template:
+        metadata:
+          labels:
+            app: exempel
+        spec:
+          initContainers:
+            # Kopierar testdata.jar till en delad volym innan appen startar.
+            - name: testdata
+              image: ${TESTDATA_IMAGE}
+              command: ["cp", "/testdata/testdata.jar", "/tillagg/"]
+              volumeMounts:
+                - name: tillagg
+                  mountPath: /tillagg
+          containers:
+            - name: app
+              image: ${IMAGE}
+              env:
+                - name: LOADER_PATH
+                  value: /tillagg
+              ports:
+                - containerPort: 8080
+              readinessProbe:
+                tcpSocket:
+                  port: 8080
+              volumeMounts:
+                - name: tillagg
+                  mountPath: /tillagg
+                  readOnly: true
+          volumes:
+            - name: tillagg
+              emptyDir: {}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: exempel
+    spec:
+      selector:
+        app: exempel
+      ports:
+        - port: 8080
+          targetPort: 8080

@@ -1,0 +1,89 @@
+// Variant B, deploypipeline. Bygger ingenting.
+//   test: app-imagen (digest) + testdata.jar via initContainer
+//   prod: exakt den app-image som körs i test just nu
+//
+// Prod tar alltså ingen image som parameter. Den flyttar det som testats.
+//
+// Förutsätter att agenten har oc och är inloggad mot klustret
+// med läsrätt i exempel-test och skrivrätt i den miljö som deployas.
+pipeline {
+    agent any
+
+    parameters {
+        choice(name: 'MILJO', choices: ['test', 'prod'], description: 'Miljö att deploya till')
+        string(name: 'APP_IMAGE', defaultValue: '',
+               description: 'Bara test. App-imagen som digest: <registry>/exempel@sha256:...')
+        string(name: 'TESTDATA_IMAGE', defaultValue: '',
+               description: 'Bara test. <registry>/exempel-testdata:<version>')
+    }
+
+    stages {
+        stage('Deploy test') {
+            when {
+                expression { params.MILJO == 'test' }
+            }
+            steps {
+                script {
+                    if (!params.APP_IMAGE?.contains('@sha256:')) {
+                        error 'APP_IMAGE måste anges som digest (...@sha256:...)'
+                    }
+                    if (!params.TESTDATA_IMAGE?.trim()) {
+                        error 'TESTDATA_IMAGE saknas'
+                    }
+                    currentBuild.description = "test ${params.APP_IMAGE}"
+                }
+                sh """
+                    oc process -f deploy/b-en-image/openshift-test.yaml \
+                        -p IMAGE=${params.APP_IMAGE} \
+                        -p TESTDATA_IMAGE=${params.TESTDATA_IMAGE} \
+                      | oc apply -n exempel-test -f -
+                    oc rollout status deployment/exempel -n exempel-test
+                """
+            }
+        }
+
+        stage('Hämta image från test') {
+            when {
+                expression { params.MILJO == 'prod' }
+            }
+            steps {
+                script {
+                    env.APP_IMAGE = sh(returnStdout: true, script: '''
+                        oc get deployment exempel -n exempel-test \
+                            -o jsonpath='{.spec.template.spec.containers[?(@.name=="app")].image}'
+                    ''').trim()
+                    if (!env.APP_IMAGE.contains('@sha256:')) {
+                        error "Test kör inte en image med digest: ${env.APP_IMAGE}"
+                    }
+                    currentBuild.description = "prod ${env.APP_IMAGE}"
+                }
+            }
+        }
+
+        stage('Godkänn prod') {
+            when {
+                beforeInput true
+                expression { params.MILJO == 'prod' }
+            }
+            input {
+                message 'Deploya imagen som körs i test till prod?'
+            }
+            steps {
+                echo "Godkänt: ${env.APP_IMAGE} till prod"
+            }
+        }
+
+        stage('Deploy prod') {
+            when {
+                expression { params.MILJO == 'prod' }
+            }
+            steps {
+                sh """
+                    oc process -f deploy/b-en-image/openshift-prod.yaml -p IMAGE=${env.APP_IMAGE} \
+                      | oc apply -n exempel-prod -f -
+                    oc rollout status deployment/exempel -n exempel-prod
+                """
+            }
+        }
+    }
+}

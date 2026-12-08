@@ -97,6 +97,33 @@ docker build --target prod -t exempel .
 docker build --target test -t exempel-test .
 ```
 
+## Jenkins och OpenShift
+
+Två varianter. Varje variant har en byggpipeline (`Jenkinsfile.bygg`) och en
+deploypipeline (`Jenkinsfile.deploy`). Bygget kör `./gradlew build` en gång, pushar
+imagarna och startar deploy till test. Deploypipelinen bygger ingenting.
+
+| Variant                                    | Test kör                                  | Prod kör      | Samma image i test och prod? |
+|--------------------------------------------|-------------------------------------------|---------------|------------------------------|
+| [A: två images](deploy/a-tva-images/)      | `exempel-test` (app + testdata)           | `exempel`     | Nej, men samma `app.jar`     |
+| [B: en image](deploy/b-en-image/)          | `exempel` + testdata via initContainer    | `exempel`     | Ja, samma digest             |
+
+A är enklast. Välj B om det som testats ska gå till prod bit för bit.
+I B lägger en initContainer in `testdata.jar` från imagen `exempel-testdata` i en
+`emptyDir`, och appen får `LOADER_PATH=/tillagg`. Prod-mallen har varken det ena
+eller det andra.
+
+Deploy till prod:
+
+- **A:** kör deployjobbet med `MILJO=prod` och samma `VERSION` som i test.
+- **B:** kör deployjobbet med `MILJO=prod` utan andra parametrar. Jobbet läser
+  vilken image (digest) som körs i `exempel-test` och deployar den till prod.
+
+Skapa två Jenkins-jobb per variant och peka ut filerna i *Script Path*, t.ex.
+`deploy/b-en-image/Jenkinsfile.bygg` och `deploy/b-en-image/Jenkinsfile.deploy`.
+Deployjobbets namn anges i `DEPLOY_JOBB` i byggfilen. Registry, namnrymder och
+verktyg (`docker`/`podman`/BuildConfig) behöver anpassas.
+
 ## Tänk på
 
 - Testdata-koden ska ligga under appens baspaket (`se.org.exempel`).

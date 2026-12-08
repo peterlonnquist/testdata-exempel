@@ -1,0 +1,4 @@
+# Bär bara testdata.jar. Används som initContainer i test, aldrig i prod.
+# Bygg från repots rot: docker build -f deploy/b-en-image/Dockerfile.testdata .
+FROM registry.access.redhat.com/ubi9/ubi-minimal
+COPY testdata/build/libs/testdata.jar /testdata/testdata.jar

@@ -1,0 +1,44 @@
+# Prod: bara app-imagen. Inget LOADER_PATH, ingen testdata.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: exempel-prod
+parameters:
+  - name: IMAGE
+    description: App-imagen, helst som digest (exempel@sha256:...)
+    required: true
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: exempel
+      labels:
+        app: exempel
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: exempel
+      template:
+        metadata:
+          labels:
+            app: exempel
+        spec:
+          containers:
+            - name: app
+              image: ${IMAGE}
+              ports:
+                - containerPort: 8080
+              readinessProbe:
+                tcpSocket:
+                  port: 8080
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: exempel
+    spec:
+      selector:
+        app: exempel
+      ports:
+        - port: 8080
+          targetPort: 8080

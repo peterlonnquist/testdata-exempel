@@ -1,0 +1,58 @@
+// Variant A, deploypipeline. Bygger ingenting.
+//   test: exempel-test:<VERSION>
+//   prod: exempel:<VERSION>
+//
+// Förutsätter att agenten har oc och är inloggad mot klustret.
+pipeline {
+    agent any
+
+    parameters {
+        choice(name: 'MILJO', choices: ['test', 'prod'], description: 'Miljö att deploya till')
+        string(name: 'VERSION', defaultValue: '', description: 'Taggen från byggpipelinen, t.ex. 1a2b3c4d')
+    }
+
+    environment {
+        REGISTRY = 'image-registry.example.se/exempel' // byt
+    }
+
+    stages {
+        stage('Kontrollera') {
+            steps {
+                script {
+                    if (!params.VERSION?.trim()) {
+                        error 'VERSION saknas'
+                    }
+                    currentBuild.description = "${params.MILJO} ${params.VERSION}"
+                }
+            }
+        }
+
+        stage('Godkänn prod') {
+            when {
+                beforeInput true
+                expression { params.MILJO == 'prod' }
+            }
+            input {
+                message 'Deploya till prod?'
+            }
+            steps {
+                echo "Godkänt: ${params.VERSION} till prod"
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                script {
+                    def image = params.MILJO == 'test'
+                            ? "${REGISTRY}/exempel-test:${params.VERSION}"
+                            : "${REGISTRY}/exempel:${params.VERSION}"
+                    sh """
+                        oc process -f deploy/a-tva-images/openshift.yaml -p IMAGE=${image} \
+                          | oc apply -n exempel-${params.MILJO} -f -
+                        oc rollout status deployment/exempel -n exempel-${params.MILJO}
+                    """
+                }
+            }
+        }
+    }
+}

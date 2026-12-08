@@ -1,0 +1,48 @@
+// Variant A, byggpipeline: ett bygge, två images.
+//   exempel:<version>       bara app.jar          (prod)
+//   exempel-test:<version>  app.jar + testdata.jar (test)
+// Startar sedan deploypipelinen mot test.
+//
+// Förutsätter att agenten har Java 21 och docker (eller podman)
+// och är inloggad mot registryt.
+pipeline {
+    agent any
+
+    environment {
+        REGISTRY    = 'image-registry.example.se/exempel' // byt
+        DEPLOY_JOBB = 'exempel-deploy'                    // jobbet som kör Jenkinsfile.deploy
+        VERSION     = "${env.GIT_COMMIT.take(8)}"
+    }
+
+    stages {
+        stage('Bygg') {
+            steps {
+                // En gång. Inkluderar kontrolleraProdJar.
+                sh './gradlew build'
+            }
+        }
+
+        stage('Images') {
+            steps {
+                sh """
+                    docker build --target prod -t ${REGISTRY}/exempel:${VERSION} .
+                    docker build --target test -t ${REGISTRY}/exempel-test:${VERSION} .
+                    docker push ${REGISTRY}/exempel:${VERSION}
+                    docker push ${REGISTRY}/exempel-test:${VERSION}
+                """
+                script {
+                    currentBuild.description = "VERSION=${VERSION}"
+                }
+            }
+        }
+
+        stage('Starta deploy till test') {
+            steps {
+                build job: env.DEPLOY_JOBB, wait: false, parameters: [
+                    string(name: 'MILJO', value: 'test'),
+                    string(name: 'VERSION', value: env.VERSION),
+                ]
+            }
+        }
+    }
+}
